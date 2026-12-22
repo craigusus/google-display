@@ -1,0 +1,8 @@
+# Downloaded family photos and videos: never commit these
+frame_media/
+
+# Local settings, including album links
+config.json
+*.part
+
+__pycache__/

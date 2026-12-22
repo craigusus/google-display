@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Google Display settings</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f4f2;--card:#fff;--ink:#1d2321;--soft:#5b6662;--line:#d9deda;--accent:#1f6f5c;--on:#fff;--bad:#a92f22}
+@media(prefers-color-scheme:dark){:root{--bg:#141817;--card:#1e2422;--ink:#e9eeec;--soft:#a0aca7;--line:#343d3a;--accent:#6cc7ae;--on:#10201b;--bad:#ff9a8c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:1.25rem 1rem 4rem}
+header{display:flex;justify-content:space-between;align-items:center;gap:1rem}
+h1{font-size:1.35rem;margin:0}h2{font-size:1rem;margin:2rem 0 .6rem}
+section>div,.album{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:.85rem 1rem}
+.album{display:grid;grid-template-columns:auto 1fr auto;gap:.2rem .8rem;align-items:center;margin-bottom:.5rem}
+.album b{overflow-wrap:anywhere}.album small{grid-column:2/4;color:var(--soft)}
+.row{display:flex;justify-content:space-between;align-items:center;gap:1rem;min-height:3rem}
+.row+.row{border-top:1px solid var(--line)}
+input,select,button{font:inherit;color:inherit}
+input[type=checkbox]{width:1.4rem;height:1.4rem;accent-color:var(--accent);flex:none}
+input[type=number],input[type=url],select{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.5rem .6rem;min-height:2.75rem}
+input[type=number]{width:5.5rem;text-align:right}
+button{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:.5rem .9rem;min-height:2.75rem;cursor:pointer}
+button.main{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+form{display:flex;gap:.5rem;margin-top:.6rem}form input{flex:1;min-width:0}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+#note{min-height:1.5rem;margin:.6rem 0 0;color:var(--soft)}#note.bad{color:var(--bad)}
+p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
+</style>
+</head>
+<body><main>
+<header><h1>Google Display</h1><button id="next">Next photo</button></header>
+<p id="note" role="status"></p>
+<section><h2>Albums</h2>
+<div id="albums" style="background:none;border:0;padding:0"></div>
+<form id="add"><input type="url" id="link" required placeholder="https://photos.app.goo.gl/…" aria-label="Album sharing link"><button class="main">Add album</button></form>
+<p class="hint">Paste a sharing link from Google Photos. Anyone who has that link can see the album.</p>
+<p><button id="sync">Check for new photos</button></p></section>
+<section><h2>Slideshow</h2><div>
+<label class="row">Transition<select data-key="transition">
+<option value="crossfade">Crossfade</option><option value="slide">Slide</option><option value="wipe">Wipe</option><option value="zoom">Zoom</option><option value="black">Fade through black</option><option value="random">Random</option><option value="none">None</option></select></label>
+<label class="row">Transition length (seconds)<input type="number" step="0.1" data-key="transition_seconds"></label>
+<label class="row">Show each photo for (seconds)<input type="number" data-key="seconds"></label>
+<label class="row">Order<select data-key="order"><option value="shuffle">Shuffle</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
+<label class="row">Slow zoom on photos<input type="checkbox" data-key="motion"></label>
+</div></section>
+<section><h2>Videos</h2><div>
+<label class="row">Play videos (no sound)<input type="checkbox" data-key="videos"></label>
+<label class="row">Longest video (seconds)<input type="number" data-key="video_max_seconds"></label>
+</div></section>
+<section><h2>Updates</h2><div>
+<label class="row">Check for new photos every (hours)<input type="number" data-key="sync_hours"></label>
+</div></section>
+</main>
+<script>
+const $=s=>document.querySelector(s), fields=[...document.querySelectorAll('[data-key]')];
+let timer;
+function note(text,bad){$('#note').textContent=text;$('#note').className=bad?'bad':'';clearTimeout(timer);if(text&&!bad)timer=setTimeout(()=>note(''),2500)}
+function show(s){
+  for(const f of fields){const v=s[f.dataset.key],r=s.ranges[f.dataset.key];if(r){f.min=r[0];f.max=r[1]}
+    if(f===document.activeElement&&f.type==='number')continue;
+    f.type==='checkbox'?f.checked=v:f.value=v}
+  const box=$('#albums');
+  const key=JSON.stringify(s.albums);if(box.dataset.key!==key){box.dataset.key=key;box.replaceChildren(...s.albums.map(a=>{
+    const d=document.createElement('div');d.className='album';
+    const c=document.createElement('input');c.type='checkbox';c.checked=a.enabled;c.setAttribute('aria-label','Show '+a.title);
+    c.onchange=()=>post('albums/enable',{link:a.link,enabled:c.checked},c.checked?'Album on':'Album off');
+    const b=document.createElement('b');b.textContent=a.title;
+    const x=document.createElement('button');x.textContent='Remove';x.setAttribute('aria-label','Remove '+a.title);
+    x.onclick=()=>{if(x.dataset.sure)return post('albums/remove',{link:a.link},'Album removed');x.dataset.sure=1;x.textContent='Tap again to remove';setTimeout(()=>{delete x.dataset.sure;x.textContent='Remove'},4000)};
+    const m=document.createElement('small');m.textContent=a.status;d.append(c,b,x,m);return d}))}
+  $('#sync').disabled=s.syncing;$('#sync').textContent=s.syncing?'Checking…':'Check for new photos'}
+async function call(path,opts){let r;try{r=await fetch('/api/'+path,opts)}catch{throw Error("Can't reach the frame. Is it switched on?")}
+  const s=await r.json();if(!r.ok)throw Error(s.error);return s}
+async function post(path,body,done){try{show(await call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));note(done);return true}catch(e){note(e.message,true)}}
+async function refresh(){try{show(await call('state'));if($('#note').className&&$('#note').textContent.startsWith("Can't"))note('')}catch(e){note(e.message,true)}}
+for(const f of fields)f.onchange=()=>{
+  if(f.type==='number'&&(!f.value||!f.checkValidity()))return note(`Choose a number from ${f.min} to ${f.max}.`,true);
+  post('settings',{[f.dataset.key]:f.type==='checkbox'?f.checked:f.type==='number'?+f.value:f.value},'Saved')};
+$('#add').onsubmit=async e=>{e.preventDefault();if(await post('albums/add',{link:$('#link').value},'Album added'))$('#link').value=''};
+$('#sync').onclick=()=>post('sync',{},'Checking for new photos');
+$('#next').onclick=()=>post('next',{},'Next photo');
+refresh();setInterval(refresh,3000);
+</script></body></html>
