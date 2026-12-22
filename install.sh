@@ -17,6 +17,11 @@ if [ "${1:-}" = "--remove" ]; then
     rm -f "$SERVICE" "$DNS" "$RULE"
     systemctl daemon-reload
     systemctl enable getty@tty1.service
+    if [ -e "$DATA/desktop-was-on" ]; then
+        rm -f "$DATA/desktop-was-on"
+        systemctl set-default graphical.target
+        echo "The Raspberry Pi desktop will be back after a restart."
+    fi
     echo "Removed. Photos and settings are still in $DATA."
     exit 0
 fi
@@ -73,7 +78,7 @@ chmod 644 "$RULE" "$DNS"
 cat > "$SERVICE" <<EOF
 [Unit]
 Description=Google Display photo frame
-After=NetworkManager.service systemd-user-sessions.service
+After=NetworkManager.service systemd-user-sessions.service plymouth-quit.service
 Wants=NetworkManager.service
 
 [Service]
@@ -94,9 +99,39 @@ EOF
 systemctl disable --now getty@tty1.service 2>/dev/null || true   # the frame uses this screen
 systemctl daemon-reload
 systemctl enable google-display.service
-systemctl restart google-display.service
 
+# Only one program can control the screen, so the desktop has to stay off.
+if [ "$(systemctl get-default)" = graphical.target ]; then
+    echo "Turning off the Raspberry Pi desktop, because the frame needs the screen."
+    echo "(To bring it back: sudo bash install.sh --remove)"
+    touch "$DATA/desktop-was-on"
+    systemctl set-default multi-user.target
+fi
+if systemctl is-active --quiet display-manager.service; then
+    echo "Closing the desktop now. If this window closes too, that's expected."
+    # Run separately, so it finishes even if this terminal is part of the desktop.
+    systemd-run --quiet --collect /bin/sh -c \
+        'systemctl stop display-manager.service; systemctl restart google-display.service'
+else
+    systemctl restart google-display.service
+fi
+
+echo "Checking that it started..."
+STARTED=no
+for _ in $(seq 30); do
+    sleep 2
+    ID=$(systemctl show -p InvocationID --value google-display.service)
+    if [ -n "$ID" ] && journalctl -q "_SYSTEMD_INVOCATION_ID=$ID" -o cat | grep "^Settings page:" >/dev/null; then
+        STARTED=yes
+        break
+    fi
+done
 echo
-echo "Done. The slideshow should be on the screen, and will start with the Pi."
-echo "Settings: http://$(hostname).local"
-echo "If something is wrong: journalctl -u google-display -n 50"
+if [ "$STARTED" = yes ]; then
+    echo "Done. The slideshow is running, and will start with the Pi."
+    echo "Settings: http://$(hostname).local"
+else
+    echo "Installed, but the slideshow hasn't started yet. Its last messages were:"
+    journalctl -q -u google-display -n 8 -o cat
+    exit 1
+fi

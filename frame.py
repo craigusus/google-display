@@ -9,6 +9,8 @@
 Keys: right arrow or space = next, F = full screen, Esc or Q = quit.
 """
 import argparse
+import os
+import subprocess
 import threading
 import time
 from pathlib import Path
@@ -65,6 +67,38 @@ class Syncer(threading.Thread):
             if r["added"] or r["removed"]:
                 self.store.touch()
         return ok
+
+
+def screen_problem(drm=Path("/sys/class/drm")):
+    """Why the Pi's screen can't be used, in words someone can act on."""
+    screens = {p.parent.name: p.read_text().strip() for p in sorted(drm.glob("card*-*/status"))}
+    found = ", ".join(f"{name} {state}" for name, state in screens.items()) or "none"
+    if "connected" not in screens.values():
+        return f"No screen detected ({found}). Check the HDMI cable and that the screen is on."
+    try:
+        desktop = subprocess.run(["systemctl", "is-active", "--quiet", "display-manager"],
+                                 timeout=10).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        desktop = False
+    if desktop:
+        return "The Raspberry Pi desktop is using the screen. Run: sudo bash install.sh"
+    return f"Another program may be using the screen ({found})."
+
+
+def open_player(*args):
+    """On the Pi, wait for the screen: it may be off, or still in use while starting up."""
+    said = None
+    while True:
+        try:
+            return Player(*args)
+        except RuntimeError as e:
+            if os.environ.get("SDL_VIDEODRIVER") != "kmsdrm":
+                raise
+            problem = f"{screen_problem()} [{e}]"
+            if problem != said:
+                print(problem, flush=True)
+                said = problem
+            time.sleep(5)
 
 
 def main():
@@ -132,7 +166,7 @@ def main():
             return [f"Connected to {wifi.name}", f"Settings: {address()}"], None
         return None
 
-    player = Player(store, Playlist(store, root), status, notice, a.fullscreen)
+    player = open_player(store, Playlist(store, root), status, notice, a.fullscreen)
     server = make_server(store, syncer, player, root, "0.0.0.0" if a.lan else "127.0.0.1",
                          a.port, wifi)
     print(f"Settings page: {address()}")

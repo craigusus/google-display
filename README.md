@@ -31,8 +31,8 @@ Keys: right arrow or space for next, F for full screen, Esc or Q to quit.
 
 ## Put it on a Raspberry Pi
 
-Made for the current Raspberry Pi OS Lite (Debian 13 "trixie"). Not yet tested on
-a real Pi. With the Pi online for the first install, copy this folder to it, then:
+Made for the current Raspberry Pi OS (Debian 13 "trixie"). Lite is best, as it leaves
+the most memory free. On the desktop version, the installer turns the desktop off. With the Pi online for the first install, copy this folder to it, then:
 
     cd google-display
     sudo bash install.sh
