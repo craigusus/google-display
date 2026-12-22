@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect the frame to WiFi</title>
+<style>
+:root{color-scheme:light dark;--bg:#f3f4f2;--card:#fff;--ink:#1d2321;--soft:#5b6662;--line:#d9deda;--accent:#1f6f5c;--on:#fff;--bad:#a92f22}
+@media(prefers-color-scheme:dark){:root{--bg:#141817;--card:#1e2422;--ink:#e9eeec;--soft:#a0aca7;--line:#343d3a;--accent:#6cc7ae;--on:#10201b;--bad:#ff9a8c}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif}
+main{max-width:30rem;margin:0 auto;padding:1.25rem 1rem 3rem}
+h1{font-size:1.35rem;margin:0 0 .3rem}p{margin:.4rem 0;color:var(--soft)}
+.bad{color:var(--bad);font-weight:600}
+fieldset{border:1px solid var(--line);background:var(--card);border-radius:12px;padding:0 1rem;margin:1rem 0}
+legend{font-weight:600;float:left;width:100%;padding:.8rem 0 .4rem}
+.net{clear:both;display:flex;gap:.8rem;align-items:center;min-height:3rem;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.net small{margin-left:auto;color:var(--soft);white-space:nowrap}
+input{font:inherit;color:inherit}input[type=radio],input[type=checkbox]{width:1.3rem;height:1.3rem;accent-color:var(--accent);flex:none}
+input[type=text],input[type=password]{width:100%;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:.6rem .7rem;min-height:3rem;margin-top:.3rem}
+label.field{display:block;font-weight:600;margin-top:1rem}label.show{display:flex;gap:.6rem;align-items:center;min-height:3rem}
+button{font:inherit;font-weight:600;width:100%;min-height:3rem;margin-top:.8rem;border:0;border-radius:8px;background:var(--accent);color:var(--on);cursor:pointer}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+</style>
+</head>
+<body><main>
+<div id="form">
+<h1>Connect the frame to WiFi</h1>
+<p>Choose your home WiFi and enter its password.</p>
+<p id="error" class="bad" role="alert"></p>
+<form>
+<fieldset><legend>WiFi network</legend><div id="nets"></div></fieldset>
+<label class="field" id="namebox" hidden>Network name<input type="text" id="name" maxlength="32" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+<label class="field" id="passbox">Password<input type="password" id="pass" maxlength="63" autocomplete="off" autocapitalize="none" autocorrect="off" spellcheck="false"></label>
+<label class="show" id="showbox"><input type="checkbox" id="show">Show password</label>
+<button>Connect</button>
+</form>
+<p>Can't see yours? The frame may only support 2.4 GHz WiFi, so check that your router has it switched on.</p>
+</div>
+<div id="done" hidden>
+<h1 id="head" tabindex="-1">Now look at the frame</h1>
+<p>It's connecting to <b id="target"></b>, which can take a minute. This page will lose its connection, and that's normal.</p>
+<p>If it works, the frame shows what to do next. Put your phone back on your home WiFi.</p>
+<p>If it doesn't, the frame says why and shows its setup code again.</p>
+</div>
+</main>
+<script>
+const $=s=>document.querySelector(s);
+const chosen=()=>document.querySelector('[name=net]:checked');
+function pick(){const c=chosen(),other=c&&c.value==='other',open=c&&!other&&!c.dataset.locked;
+  $('#namebox').hidden=!other;$('#passbox').hidden=$('#showbox').hidden=open}
+function row(text,value,locked,detail){const l=document.createElement('label');l.className='net';
+  const i=document.createElement('input');i.type='radio';i.name='net';i.value=value;if(locked)i.dataset.locked=1;i.onchange=pick;
+  const t=document.createElement('span');t.textContent=text;const s=document.createElement('small');s.textContent=detail;l.append(i,t,s);return l}
+async function load(){try{const s=await(await fetch('/api/wifi')).json();$('#error').textContent=s.error;
+  $('#nets').replaceChildren(...s.networks.map((n,i)=>row(n.ssid,'n'+i,n.security,(n.security?'':'Open, ')+(n.signal>65?'Strong':n.signal>35?'Fair':'Weak'))),row('Another network…','other',1,''));
+  $('#nets')._list=s.networks;$('#nets input').checked=true;pick()}catch{$('#error').textContent="Can't reach the frame. Check that your phone is still on its WiFi, then reload."}}
+$('#show').onchange=e=>$('#pass').type=e.target.checked?'text':'password';
+$('form').onsubmit=async e=>{e.preventDefault();const c=chosen(),other=c.value==='other';
+  const ssid=other?$('#name').value:$('#nets')._list[+c.value.slice(1)].ssid;
+  const password=$('#passbox').hidden?'':$('#pass').value;
+  try{const r=await fetch('/api/wifi/join',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({ssid,password,hidden:other})});
+    const s=await r.json();if(!r.ok)throw Error(s.error);$('#target').textContent=ssid;$('#form').hidden=true;$('#done').hidden=false;$('#head').focus()}
+  catch(x){$('#error').textContent=x.message==='Failed to fetch'?"Can't reach the frame. Check that your phone is still on its WiFi.":x.message;$('#error').scrollIntoView({block:'center'})}};
+load();
+</script></body></html>

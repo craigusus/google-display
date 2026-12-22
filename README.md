@@ -8,9 +8,9 @@ shows Google Photos shared albums. It also runs in a window on a PC.
 - [x] Read shared albums and keep a local copy
 - [x] Player with transitions and blurred sides
 - [x] Settings page: albums, transitions, timing, order
-- [ ] Tested on a real Raspberry Pi
-- [ ] WiFi setup through the frame's own access point
-- [ ] Start automatically when the Pi is switched on
+- [x] WiFi setup through the frame's own access point
+- [x] Start automatically when the Pi is switched on
+- [ ] WiFi setup and playback tested on a real Raspberry Pi
 - [ ] Albums too long for Google's first page
 
 ## Run it on a PC
@@ -25,8 +25,34 @@ Then open http://localhost:8080 and paste an album link.
 | `--lan` | Lets phones on your network open the settings page |
 | `--fullscreen` | Fills the screen |
 | `--port 8081` | Uses another port |
+| `--wifi-demo` | Shows the WiFi setup screens with pretend networks. The password `wrongpass` fails; any other works |
 
 Keys: right arrow or space for next, F for full screen, Esc or Q to quit.
+
+## Put it on a Raspberry Pi
+
+Made for the current Raspberry Pi OS Lite (Debian 13 "trixie"). Not yet tested on
+a real Pi. With the Pi online for the first install, copy this folder to it, then:
+
+    cd google-display
+    sudo bash install.sh
+
+The slideshow starts straight away and whenever the Pi is switched on. Settings
+are at `http://<the Pi's name>.local`. To undo it: `sudo bash install.sh --remove`
+
+Photos, settings and the hotspot's details are kept in `/var/lib/google-display`.
+
+### How WiFi setup works
+
+1. If the frame can't find a network it knows, it opens its own WiFi and shows a
+   code to scan.
+2. The phone joins and a setup page opens, where you pick your WiFi.
+3. The frame closes its own WiFi and connects. If that fails, it says why and
+   opens its WiFi again.
+
+If the router goes off, saved photos keep playing. The setup WiFi opens after
+3 minutes, and every 5 minutes the frame checks whether your network is back.
+Use "Change WiFi" on the settings page to move it to another network.
 
 ## Files
 
@@ -36,6 +62,9 @@ Keys: right arrow or space for next, F for full screen, Esc or Q to quit.
 | `player.py` | Draws the slideshow and transitions |
 | `media.py` | Loads photos and videos, and picks what's next |
 | `web.py`, `settings.html` | Settings page |
+| `wifi.py`, `wifi.html` | WiFi setup hotspot and its page |
+| `install.sh` | Sets up a Raspberry Pi |
+| `test_wifi.py` | Checks the WiFi logic: `python -m unittest` |
 | `store.py` | Saves settings to `config.json` |
 | `album_sync.py` | Copies shared albums into `frame_media/`; also runs on its own |
 

@@ -49,6 +49,8 @@ p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
 <label class="row">Play videos (no sound)<input type="checkbox" data-key="videos"></label>
 <label class="row">Longest video (seconds)<input type="number" data-key="video_max_seconds"></label>
 </div></section>
+<section id="wifi" hidden><h2>WiFi</h2><div class="row" style="padding:.4rem 1rem"><span id="wifiname"></span><button id="wifichange">Change WiFi</button></div>
+<p class="hint">The frame will open its own WiFi and show you how to join it. If nobody does, it goes back to this network after a few minutes.</p></section>
 <section><h2>Updates</h2><div>
 <label class="row">Check for new photos every (hours)<input type="number" data-key="sync_hours"></label>
 </div></section>
@@ -70,6 +72,7 @@ function show(s){
     const x=document.createElement('button');x.textContent='Remove';x.setAttribute('aria-label','Remove '+a.title);
     x.onclick=()=>{if(x.dataset.sure)return post('albums/remove',{link:a.link},'Album removed');x.dataset.sure=1;x.textContent='Tap again to remove';setTimeout(()=>{delete x.dataset.sure;x.textContent='Remove'},4000)};
     const m=document.createElement('small');m.textContent=a.status;d.append(c,b,x,m);return d}))}
+  $('#wifi').hidden=!s.wifi;if(s.wifi)$('#wifiname').textContent=s.wifi.name?'Connected: '+s.wifi.name:'Not connected';
   $('#sync').disabled=s.syncing;$('#sync').textContent=s.syncing?'Checking…':'Check for new photos'}
 async function call(path,opts){let r;try{r=await fetch('/api/'+path,opts)}catch{throw Error("Can't reach the frame. Is it switched on?")}
   const s=await r.json();if(!r.ok)throw Error(s.error);return s}
@@ -80,6 +83,7 @@ for(const f of fields)f.onchange=()=>{
   post('settings',{[f.dataset.key]:f.type==='checkbox'?f.checked:f.type==='number'?+f.value:f.value},'Saved')};
 $('#add').onsubmit=async e=>{e.preventDefault();if(await post('albums/add',{link:$('#link').value},'Album added'))$('#link').value=''};
 $('#sync').onclick=()=>post('sync',{},'Checking for new photos');
+$('#wifichange').onclick=e=>{const b=e.target;if(b.dataset.sure)return post('wifi/setup',{},'Look at the frame for the next step');b.dataset.sure=1;b.textContent='Tap again to change';setTimeout(()=>{delete b.dataset.sure;b.textContent='Change WiFi'},4000)};
 $('#next').onclick=()=>post('next',{},'Next photo');
 refresh();setInterval(refresh,3000);
 </script></body></html>

@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import sdl2
 
-from media import fit_scale, message
+from media import card, fit_scale, message
 
 MOVE = 0.06         # how far the slow zoom travels
 MOVING = ["crossfade", "slide", "wipe", "zoom", "black"]
@@ -64,8 +64,13 @@ class Shown:
 
 
 class Player:
-    def __init__(self, store, playlist, status, fullscreen=False, size=(1280, 720)):
-        self.store, self.playlist, self.status = store, playlist, status
+    def __init__(self, store, playlist, status, notice=lambda: None, fullscreen=False,
+                 size=(1280, 720)):
+        # status: what to say when there are no photos. notice: small card over the photos.
+        # Both give (lines, text for a QR code or None).
+        self.store, self.playlist = store, playlist
+        self.status, self.notice = status, notice
+        self.card = self.card_key = None
         sdl2.SDL_SetHint(sdl2.SDL_HINT_RENDER_SCALE_QUALITY, b"linear")
         sdl2.SDL_SetHint(sdl2.SDL_HINT_VIDEO_ALLOW_SCREENSAVER, b"0")
         check(sdl2.SDL_Init(sdl2.SDL_INIT_VIDEO) == 0)
@@ -183,8 +188,11 @@ class Player:
         slide = self.playlist.load_next(self.size)
         if slide:
             return slide, None
-        lines = self.status()
-        return message(lines, self.size), (tuple(lines), self.size)
+        lines, qr = self.status()
+        key = (tuple(lines), qr, self.size)
+        if key == self.message_key:
+            return None, key             # already on screen
+        return message(lines, self.size, qr), key
 
     def events(self):
         e = sdl2.SDL_Event()
@@ -238,7 +246,7 @@ class Player:
                                              on_screen and on_screen.slide.path)
             self.reload_wanted = False
         elif self.future and self.future.done() and self.reload_wanted:
-            self.future.result()[0].close()      # chosen under the old settings
+            self.discard(self.future)            # chosen under the old settings
             self.future = None
             self.retry_at = 0
         elif self.future and self.future.done() and not self.incoming \
@@ -248,9 +256,7 @@ class Player:
             if key:
                 self.retry_at = now + 2          # nothing to show yet, so look again soon
                 self.reload_wanted = True
-            if key and key == self.message_key:
-                slide.close()
-            else:
+            if slide:
                 self.begin(slide, key, now, config)
         self.skip = self.skip and not self.incoming
 
@@ -264,21 +270,50 @@ class Player:
                 moving = moving or not self.current.slide.video.ended
             elif self.current.move and config["motion"]:
                 moving = self.dirty = True
+        self.update_card()
         if self.dirty or self.incoming:
             self.draw(now, config)
+            if self.card:
+                tex, (w, h) = self.card
+                margin = self.size[1] * 0.04
+                self.copy(tex, margin, self.size[1] - h - margin, w, h)
             self.dirty = False
             self.drawn = True
         else:
             self.drawn = False
         return moving
 
+    @staticmethod
+    def discard(future):
+        try:
+            slide = future.result()[0]
+        except Exception:
+            return
+        if slide:
+            slide.close()
+
+    def update_card(self):
+        wanted = None if self.message_key else self.notice()
+        key = wanted and (tuple(wanted[0]), wanted[1], self.size)
+        if key == self.card_key:
+            return
+        if self.card:
+            sdl2.SDL_DestroyTexture(self.card[0])
+        self.card, self.card_key, self.dirty = None, key, True
+        if wanted:
+            image = card(wanted[0], self.size, wanted[1])
+            self.card = self.texture(image), image.size
+
     def begin(self, slide, key, now, config):
+        notice_to_notice = bool(key and self.message_key)   # text fading into text is a mess
         self.message_key = key
         shown = Shown(self, slide)
         shown.since = now
         kind = config["transition"]
         self.kind = random.choice(MOVING) if kind == "random" else kind
         self.skip = False
+        if notice_to_notice:
+            self.kind = "none"
         if self.current is None or self.kind == "none":
             if self.current:
                 self.current.close()
@@ -314,10 +349,7 @@ class Player:
         self.current = self.incoming = None
         self.loader.shutdown(wait=True)
         if self.future:
-            try:
-                self.future.result()[0].close()
-            except Exception:
-                pass
+            self.discard(self.future)
         sdl2.SDL_DestroyRenderer(self.ren)
         sdl2.SDL_DestroyWindow(self.win)
         sdl2.SDL_Quit()

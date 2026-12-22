@@ -2,3 +2,4 @@ PySDL2>=0.9.17
 pysdl2-dll>=2.30
 av>=14
 pillow>=10.1
+qrcode>=7.4

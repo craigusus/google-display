@@ -4,6 +4,7 @@
     python frame.py                 window on this PC, settings on this PC only
     python frame.py --lan           settings page open to phones on your network
     python frame.py --fullscreen    fill the screen
+    python frame.py --wifi-demo     try the WiFi setup screens with pretend networks
 
 Keys: right arrow or space = next, F = full screen, Esc or Q = quit.
 """
@@ -17,6 +18,7 @@ from media import Playlist
 from player import Player
 from store import Store
 from web import lan_address, make_server
+from wifi import PORTAL, DemoNetwork, NetworkManager, WifiManager
 
 HERE = Path(__file__).resolve().parent
 RETRY_SECONDS = 300
@@ -74,28 +76,68 @@ def main():
     ap.add_argument("--port", type=int, default=8080)
     ap.add_argument("--data", type=Path, default=HERE,
                     help="where config.json and frame_media are kept")
+    ap.add_argument("--wifi", action="store_true",
+                    help="on the Pi: open a setup hotspot when there is no WiFi")
+    ap.add_argument("--wifi-demo", action="store_true")
     a = ap.parse_args()
 
     root = a.data / "frame_media"
     store = Store(a.data / "config.json")
     syncer = Syncer(store, root)
+    wifi = None
+    if a.wifi or a.wifi_demo:
+        wifi = WifiManager(DemoNetwork() if a.wifi_demo else NetworkManager(), a.data,
+                           on_online=syncer.wake.set)
 
-    def address():
-        return f"http://{(a.lan and lan_address()) or 'localhost'}:{a.port}"
+    def address(host=None):
+        host = host or (a.lan and lan_address()) or "localhost"
+        return f"http://{host}" + ("" if a.port == 80 else f":{a.port}")
+
+    def wifi_steps():
+        """What to say while WiFi needs attention, or None."""
+        if wifi is None or wifi.state in ("online", "offline"):
+            return None
+        if wifi.state == "checking":
+            return ["Connecting to WiFi…"], None
+        if wifi.state == "joining":
+            return ["Connecting to your WiFi…", "This can take a minute."], None
+        portal = address("localhost" if a.wifi_demo else PORTAL)
+        return [wifi.error or "Connect this frame to WiFi",
+                "1. Scan the code with your phone, or join this WiFi:",
+                f"{wifi.ssid}   password: {wifi.password}",
+                f"2. If a setup page doesn't open, go to {portal}"], wifi.qr
 
     def status():
+        steps = wifi_steps()
+        if steps:
+            return steps
+        if wifi and wifi.state == "offline":
+            return ["Waiting for WiFi\u2026"], None
         albums = store.get()["albums"]
+        link = address()
+        qr = link if a.lan else None
         if not albums:
-            return ["Add your first album", "Open this address in a browser:", address()]
+            return ["Add your first album", "Open this address in a browser:", link], qr
         if not any(x["enabled"] for x in albums):
-            return ["All albums are switched off", "Switch one on at:", address()]
+            return ["All albums are switched off", "Switch one on at:", link], qr
         if syncer.busy:
-            return ["Getting your photos…", "They'll appear here in a moment."]
-        return ["Nothing to show yet", "Check your albums at:", address()]
+            return ["Getting your photos…", "They'll appear here in a moment."], None
+        return ["Nothing to show yet", "Check your albums at:", link], qr
 
-    player = Player(store, Playlist(store, root), status, a.fullscreen)
-    server = make_server(store, syncer, player, root, "0.0.0.0" if a.lan else "127.0.0.1", a.port)
+    def notice():
+        steps = wifi_steps()
+        if steps:
+            return None if wifi.state == "checking" else steps
+        if wifi and wifi.state == "online" and time.monotonic() - wifi.joined_at < 20:
+            return [f"Connected to {wifi.name}", f"Settings: {address()}"], None
+        return None
+
+    player = Player(store, Playlist(store, root), status, notice, a.fullscreen)
+    server = make_server(store, syncer, player, root, "0.0.0.0" if a.lan else "127.0.0.1",
+                         a.port, wifi)
     print(f"Settings page: {address()}")
+    if wifi:
+        wifi.start()
     syncer.start()
     player.run()
     server.shutdown()

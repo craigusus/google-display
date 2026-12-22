@@ -6,3 +6,6 @@ config.json
 *.part
 
 __pycache__/
+
+# The setup hotspot name and password
+hotspot.json

@@ -6,6 +6,7 @@ import threading
 from pathlib import Path
 
 import av
+import qrcode
 from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont, ImageOps
 
 from album_sync import album_folder
@@ -132,20 +133,57 @@ def load_video(path, screen):
         raise
 
 
-def message(lines, screen):
+def text_block(draw, lines, x, y, width, height):
+    """First line large, the rest smaller, each shrunk if it would be too wide."""
+    for n, line in enumerate(lines):
+        size = height * (0.075 if n == 0 else 0.042)
+        font = ImageFont.load_default(size)
+        while size > 10 and draw.textlength(line, font=font) > width:
+            size *= 0.94
+            font = ImageFont.load_default(size)
+        draw.text((x, y), line, font=font, anchor="lt",
+                  fill=(245, 245, 245) if n == 0 else (190, 197, 206))
+        y += size * 1.9
+    return y
+
+
+def qr_image(text, size):
+    code = qrcode.QRCode(border=2)
+    code.add_data(text)
+    code.make()
+    rows = code.get_matrix()
+    im = Image.new("1", (len(rows), len(rows)), 1)
+    im.putdata([0 if dark else 1 for row in rows for dark in row])
+    step = max(1, round(size / len(rows)))      # whole pixels, so it stays easy to scan
+    return im.resize((len(rows) * step,) * 2, Image.Resampling.NEAREST).convert("RGB")
+
+
+def message(lines, screen, qr=None):
+    """A full-screen notice, with an optional QR code on the left."""
     im = Image.new("RGB", screen, (24, 27, 32))
     draw = ImageDraw.Draw(im)
-    y = screen[1] * 0.36
-    for n, line in enumerate(lines):
-        size = screen[1] * (0.075 if n == 0 else 0.042)
-        font = ImageFont.load_default(size)
-        while size > 10 and draw.textlength(line, font=font) > screen[0] * 0.9:
-            size *= 0.92
-            font = ImageFont.load_default(size)
-        draw.text((screen[0] / 2, y), line, font=font, anchor="mt",
-                  fill=(245, 245, 245) if n == 0 else (178, 186, 196))
-        y += size * 1.9
+    W, H = screen
+    x, width = W * 0.12, W * 0.76
+    if qr:
+        code = qr_image(qr, H * 0.42)
+        im.paste(code, (round(W * 0.07), (H - code.height) // 2))
+        x = W * 0.07 + code.width + W * 0.05
+        width = W * 0.95 - x
+    text_block(draw, lines, x, H * 0.32, width, H)
     return Slide(picture=im)
+
+
+def card(lines, screen, qr=None):
+    """A small notice that sits over the slideshow."""
+    W, H = screen
+    im = Image.new("RGB", (round(W * 0.62), round(H * 0.26)), (24, 27, 32))
+    x = H * 0.035
+    if qr:
+        code = qr_image(qr, H * 0.21)
+        im.paste(code, (round(x), (im.height - code.height) // 2))
+        x += code.width + H * 0.035
+    bottom = text_block(ImageDraw.Draw(im), lines, x, H * 0.04, im.width - x - H * 0.03, H * 0.6)
+    return im if qr else im.crop((0, 0, im.width, min(im.height, round(bottom))))
 
 
 class Playlist:

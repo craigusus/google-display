@@ -9,8 +9,10 @@ from pathlib import Path
 
 from album_sync import album_folder
 from store import RANGES
+from wifi import PORTAL
 
 PAGE = Path(__file__).with_name("settings.html")
+WIFI_PAGE = Path(__file__).with_name("wifi.html")
 
 
 def lan_address():
@@ -37,7 +39,10 @@ def known_host(header):
         return False
 
 
-def make_server(store, syncer, player, root, host, port):
+def make_server(store, syncer, player, root, host, port, wifi=None):
+    def in_setup():
+        return wifi is not None and wifi.state in ("setup", "joining")
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
             pass
@@ -57,13 +62,27 @@ def make_server(store, syncer, player, root, host, port):
             for album in data["albums"]:
                 album["status"] = syncer.status.get(album["link"], "Waiting to sync")
             data["syncing"], data["ranges"] = syncer.busy, RANGES
+            data["wifi"] = wifi and {"name": wifi.name, "state": wifi.state}
             return data
 
         def do_GET(self):
             if not known_host(self.headers.get("Host")):
+                if in_setup():
+                    # Phones test a new network by loading a page of their own. Sending
+                    # them here instead is what makes the setup page pop up.
+                    self.send_response(302)
+                    self.send_header("Location", f"http://{PORTAL}/")
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return None
                 return self.reply(403, {"error": "unknown host name"})
             if self.path == "/":
-                return self.reply(200, PAGE.read_bytes(), "text/html")
+                if in_setup():
+                    wifi.touched()
+                return self.reply(200, (WIFI_PAGE if in_setup() else PAGE).read_bytes(),
+                                  "text/html")
+            if self.path == "/api/wifi" and wifi:
+                return self.reply(200, wifi.public())
             if self.path == "/api/state":
                 return self.reply(200, self.state())
             self.reply(404, {"error": "not found"})
@@ -94,6 +113,13 @@ def make_server(store, syncer, player, root, host, port):
                         shutil.rmtree(album_folder(link, root), ignore_errors=True)
                 elif self.path == "/api/sync":
                     syncer.wake.set()
+                elif self.path == "/api/wifi/join" and wifi:
+                    wifi.touched()
+                    wifi.ask_join(body.get("ssid"), body.get("password", ""),
+                                  body.get("hidden") is True)
+                    return self.reply(200, wifi.public())
+                elif self.path == "/api/wifi/setup" and wifi:
+                    wifi.ask_setup()
                 elif self.path == "/api/next":
                     player.skip = True
                 else:
