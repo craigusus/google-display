@@ -54,6 +54,8 @@ class Shown:
             self.player.copy(self.bg, dx, 0, W, H)
         scale, _ = fit_scale(self.slide.size, (W, H))
         w, h = self.slide.size[0] * scale * zoom, self.slide.size[1] * scale * zoom
+        if self.slide.soft:         # room for the border, which is one picture pixel wide
+            w, h = w + 2 * scale * zoom, h + 2 * scale * zoom
         self.player.copy(self.pic, dx + (W - w) / 2, (H - h) / 2, w, h, clip=dx)
 
     def close(self):
@@ -101,10 +103,15 @@ class Player:
         self.size = (max(w.value, 1), max(h.value, 1))
 
     def texture(self, image):
-        t = check(sdl2.SDL_CreateTexture(self.ren, sdl2.SDL_PIXELFORMAT_RGB24,
+        # Everything is RGBA32, matching the off-screen layer below. SDL's renderer for the
+        # Pi gets red and blue the wrong way round when some layouts are mixed.
+        see_through = image.mode == "RGBA"
+        data = (image if see_through else image.convert("RGBA")).tobytes()
+        t = check(sdl2.SDL_CreateTexture(self.ren, sdl2.SDL_PIXELFORMAT_RGBA32,
                                          sdl2.SDL_TEXTUREACCESS_STATIC, *image.size))
-        data = image.tobytes()
-        check(sdl2.SDL_UpdateTexture(t, None, data, image.width * 3) == 0)
+        check(sdl2.SDL_UpdateTexture(t, None, data, image.width * 4) == 0)
+        sdl2.SDL_SetTextureBlendMode(t, sdl2.SDL_BLENDMODE_BLEND if see_through
+                                     else sdl2.SDL_BLENDMODE_NONE)
         return t
 
     def copy(self, tex, x, y, w, h, clip=None):
@@ -120,7 +127,7 @@ class Player:
             if self.layer:
                 sdl2.SDL_DestroyTexture(self.layer)
             self.layer = check(sdl2.SDL_CreateTexture(
-                self.ren, sdl2.SDL_PIXELFORMAT_ARGB8888, sdl2.SDL_TEXTUREACCESS_TARGET, *self.size))
+                self.ren, sdl2.SDL_PIXELFORMAT_RGBA32, sdl2.SDL_TEXTUREACCESS_TARGET, *self.size))
             sdl2.SDL_SetTextureBlendMode(self.layer, sdl2.SDL_BLENDMODE_BLEND)
             self.layer_size = self.size
         return self.layer

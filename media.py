@@ -20,6 +20,7 @@ class Slide:
     def __init__(self, picture=None, bg=None, video=None, size=None, path=None):
         self.picture, self.bg, self.video, self.path = picture, bg, video, path
         self.size = size or picture.size
+        self.soft = False       # True once the picture has a see-through border
 
     def close(self):
         if self.video:
@@ -40,6 +41,22 @@ def backdrop(image, screen):
     return ImageEnhance.Brightness(small).enhance(0.55)
 
 
+def soften(im):
+    """Add a see-through border one pixel wide.
+
+    Graphics chips cut a picture off at whole screen pixels, so during the slow zoom its
+    edges would visibly jump. Fading out across the last pixel lets them glide instead.
+    """
+    w, h = im.size
+    out = Image.new("RGB", (w + 2, h + 2))
+    for at in ((0, 1), (2, 1), (1, 0), (1, 2), (1, 1)):    # border takes the edge's colour
+        out.paste(im, at)
+    alpha = Image.new("L", out.size, 0)
+    alpha.paste(255, (1, 1, w + 1, h + 1))
+    out.putalpha(alpha)
+    return out
+
+
 def load_photo(path, screen):
     with Image.open(path) as im:
         im.draft("RGB", screen)          # lets the JPEG decoder skip detail we'd throw away
@@ -48,7 +65,11 @@ def load_photo(path, screen):
     if scale < 1:
         im = im.resize((max(1, round(im.width * scale)), max(1, round(im.height * scale))),
                        Image.Resampling.LANCZOS)
-    return Slide(picture=im, bg=None if fills else backdrop(im, screen), path=path)
+    if fills:                               # its edges are never on show
+        return Slide(picture=im, path=path)
+    slide = Slide(picture=soften(im), bg=backdrop(im, screen), size=im.size, path=path)
+    slide.soft = True
+    return slide
 
 
 class Video:
