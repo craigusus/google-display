@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 import album_sync
-from media import Playlist
+from media import Playlist, library, thumbnail
 from player import Player
 from store import Store
 from updater import Updater
@@ -39,8 +39,21 @@ class Syncer(threading.Thread):
             self.busy = True
             ok = self.sync_all()
             self.busy = False
+            self.make_previews()
             self.wake.wait(self.store.get()["sync_hours"] * 3600 if ok else RETRY_SECONDS)
             self.wake.clear()
+
+    def make_previews(self):
+        """Get thumbnails ready ahead of time, gently, so the settings page opens fast."""
+        for _, path, _ in library(self.store.get(), self.root):
+            if self.wake.is_set():
+                return
+            if not (path.parent / "thumbs" / (path.name + ".jpg")).exists():
+                try:
+                    thumbnail(path)
+                except Exception as e:       # the page shows a plain tile instead
+                    print(f"no preview for {path.name}: {e}")
+                time.sleep(0.3)
 
     def sync_all(self):
         ok = True

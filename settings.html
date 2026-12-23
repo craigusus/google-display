@@ -27,6 +27,11 @@ form{display:flex;gap:.5rem;margin-top:.6rem}form input{flex:1;min-width:0}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 #note{min-height:1.5rem;margin:.6rem 0 0;color:var(--soft)}#note.bad{color:var(--bad)}
 #newer>div{border-color:var(--accent);margin-top:1rem}#changes{margin:.4rem 0 .9rem;padding-left:1.2rem}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(5rem,1fr));gap:.4rem}
+#grid button{position:relative;padding:0;min-height:0;aspect-ratio:1;overflow:hidden;background:var(--line);border:0}
+#grid img{display:block;width:100%;height:100%;object-fit:cover}
+#grid .now{outline:3px solid var(--accent);outline-offset:2px}
+#grid span{position:absolute;right:.25rem;bottom:.25rem;background:#000a;color:#fff;border-radius:4px;padding:0 .35rem;font-size:.75rem;line-height:1.4}
 p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
 </style>
 </head>
@@ -42,6 +47,10 @@ p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
 <form id="add"><input type="url" id="link" required placeholder="https://photos.app.goo.gl/…" aria-label="Album sharing link"><button class="main">Add album</button></form>
 <p class="hint">Paste a sharing link from Google Photos. Anyone who has that link can see the album.</p>
 <p><button id="sync">Check for new photos</button></p></section>
+<section id="pick" hidden><h2>Show one now</h2>
+<div id="grid" style="background:none;border:0;padding:0"></div>
+<p><button id="more">Show more</button></p>
+<p class="hint">Tap a photo or video to show it on the frame. The slideshow then carries on.</p></section>
 <section><h2>Slideshow</h2><div>
 <label class="row">Transition<select data-key="transition">
 <option value="crossfade">Crossfade</option><option value="slide">Slide</option><option value="wipe">Wipe</option><option value="zoom">Zoom</option><option value="black">Fade through black</option><option value="random">Random</option><option value="none">None</option></select></label>
@@ -80,8 +89,25 @@ function show(s){
     x.onclick=()=>{if(x.dataset.sure)return post('albums/remove',{link:a.link},'Album removed');x.dataset.sure=1;x.textContent='Tap again to remove';setTimeout(()=>{delete x.dataset.sure;x.textContent='Remove'},4000)};
     const m=document.createElement('small');m.textContent=a.status;d.append(c,b,x,m);return d}))}
   $('#wifi').hidden=!s.wifi;if(s.wifi)$('#wifiname').textContent=s.wifi.name?'Connected: '+s.wifi.name:'Not connected';
-  update(s.update);
+  update(s.update);picker(s);
   $('#sync').disabled=s.syncing;$('#sync').textContent=s.syncing?'Checking…':'Check for new photos'}
+let shelf=-1,count=16,on=null;
+async function picker(s){
+  if(s.showing!==on){on=s.showing;mark()}
+  const want=s.library+'/'+count;if(shelf===want)return;shelf=want;
+  let p;try{p=await call('photos?count='+count)}catch{shelf=-1;return}
+  $('#pick').hidden=!p.total;$('#more').parentNode.hidden=p.items.length>=p.total;
+  const have=new Map([...$('#grid').children].map(b=>[b.dataset.id,b]));
+  $('#grid').replaceChildren(...p.items.map(i=>{
+    if(have.has(i.id))return have.get(i.id);
+    const b=document.createElement('button');b.dataset.id=i.id;
+    const day=i.taken_ms?' from '+new Date(i.taken_ms).toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'}):'';
+    b.setAttribute('aria-label','Show '+(i.video?'video':'photo')+day);b.title=b.getAttribute('aria-label');
+    const m=new Image();m.loading='lazy';m.decoding='async';m.alt='';m.src='/thumb/'+i.id;m.onerror=()=>m.remove();b.append(m);
+    if(i.video){const v=document.createElement('span');v.textContent='Video';b.append(v)}
+    b.onclick=async()=>{if(await post('show',{id:i.id},'Showing on the frame')){on=i.id;mark()}};
+    return b}));mark()}
+function mark(){for(const b of $('#grid').children){const now=b.dataset.id===on;b.classList.toggle('now',now);now?b.setAttribute('aria-current','true'):b.removeAttribute('aria-current')}}
 function update(u){
   $('#software').hidden=!u;if(!u)return;
   if(running&&running!==u.commit)return location.reload();   // a new version is running
@@ -107,6 +133,7 @@ $('#sync').onclick=()=>post('sync',{},'Checking for new photos');
 $('#wifichange').onclick=e=>{const b=e.target;if(b.dataset.sure)return post('wifi/setup',{},'Look at the frame for the next step');b.dataset.sure=1;b.textContent='Tap again to change';setTimeout(()=>{delete b.dataset.sure;b.textContent='Change WiFi'},4000)};
 $('#lookup').onclick=async()=>{if(await post('update/check',{},'Checking for updates'))setTimeout(()=>{asked=true;refresh()},1500)};
 $('#install').onclick=()=>post('update/install',{},'Updating');
+$('#more').onclick=()=>{count+=60;refresh()};
 $('#next').onclick=()=>post('next',{},'Next photo');
 refresh();setInterval(refresh,3000);
 </script></body></html>

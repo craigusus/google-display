@@ -151,6 +151,9 @@ def sync(link, root, size=1920):
         for f in folder.iterdir():
             if f.suffix in (".jpg", ".mp4") and f.name not in keep:
                 f.unlink()
+                preview = folder / "thumbs" / (f.name + ".jpg")
+                if preview.exists():
+                    preview.unlink()
                 removed += 1
     else:
         print("  ! Large album: only the first page was read, so some items are missing "

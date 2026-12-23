@@ -1,7 +1,9 @@
 """Loads photos and videos ready for the player. Nothing here touches the screen."""
 import json
+import os
 import queue
 import random
+import re
 import threading
 from pathlib import Path
 
@@ -207,31 +209,87 @@ def card(lines, screen, qr=None):
     return im if qr else im.crop((0, 0, im.width, min(im.height, round(bottom))))
 
 
+ITEM_ID = re.compile(r"[0-9a-f]{10}/[0-9a-f]{16}\.(jpg|mp4)")
+THUMB = 240
+_thumb_lock = threading.Lock()      # one at a time, to go easy on a small Pi
+
+
+def library(config, root):
+    """[(time taken, path, is_video)] for everything in the albums that are switched on."""
+    items = []
+    for album in config["albums"]:
+        if not album["enabled"]:
+            continue
+        folder = album_folder(album["link"], root)
+        try:
+            listed = json.loads((folder / "playlist.json").read_text())
+        except (OSError, ValueError):
+            continue
+        for entry in listed:
+            if config["videos"] or not entry["video"]:
+                items.append((entry["taken_ms"] or 0, folder / entry["file"], entry["video"]))
+    return items
+
+
+def item_id(path):
+    return f"{path.parent.name}/{path.name}"
+
+
+def thumbnail(path):
+    """Path of a small square preview, made the first time it's needed."""
+    small = path.parent / "thumbs" / (path.name + ".jpg")
+    if small.exists():
+        return small
+    with _thumb_lock:
+        if small.exists():
+            return small
+        if path.suffix == ".mp4":
+            with av.open(str(path)) as box:
+                im = next(box.decode(video=0)).to_image()
+        else:
+            with Image.open(path) as opened:
+                opened.draft("RGB", (THUMB * 2, THUMB * 2))
+                im = ImageOps.exif_transpose(opened).convert("RGB")
+        im = ImageOps.fit(im, (THUMB, THUMB), Image.Resampling.BILINEAR)
+        small.parent.mkdir(exist_ok=True)
+        tmp = small.with_name(small.name + ".part")
+        im.save(tmp, "JPEG", quality=80)
+        os.replace(tmp, small)
+    return small
+
+
 class Playlist:
     def __init__(self, store, root):
         self.store, self.root = store, Path(root)
-        self.items, self.queue, self.last = [], [], None
+        self.items, self.queue, self.last, self.shuffle = [], [], None, False
 
     def reload(self):
-        config, items = self.store.get(), []
-        for album in config["albums"]:
-            if not album["enabled"]:
-                continue
-            folder = album_folder(album["link"], self.root)
-            try:
-                listed = json.loads((folder / "playlist.json").read_text())
-            except (OSError, ValueError):
-                continue
-            for entry in listed:
-                if config["videos"] or not entry["video"]:
-                    items.append((entry["taken_ms"] or 0, folder / entry["file"], entry["video"]))
+        config = self.store.get()
+        items = library(config, self.root)
         if config["order"] != "shuffle":
             items.sort(key=lambda i: i[0], reverse=config["order"] == "newest")
         self.items, self.shuffle, self.queue = items, config["order"] == "shuffle", []
-        if not self.shuffle:             # carry on from where we were, not from the top
-            paths = [i[1] for i in items]
-            if self.last in paths:
-                self.queue = items[paths.index(self.last) + 1:]
+        self.follow_on()
+
+    def follow_on(self):
+        """When showing in date order, carry on from the last item, not from the top."""
+        paths = [i[1] for i in self.items]
+        if not self.shuffle and self.last in paths:
+            self.queue = self.items[paths.index(self.last) + 1:]
+
+    def load_chosen(self, path, video, screen, unused=None):
+        """Load an item picked by hand. unused: one that was ready but got pushed aside."""
+        if unused and self.shuffle:
+            self.queue[:0] = [i for i in self.items if i[1] == unused]
+        try:
+            slide = (load_video if video else load_photo)(path, screen)
+        except Exception as e:
+            print(f"can't show {path.name}: {e}")
+            return None
+        self.last = path
+        self.queue = [i for i in self.queue if i[1] != path]    # don't repeat it soon
+        self.follow_on()
+        return slide
 
     def next(self):
         """(path, is_video), or None when there is nothing to show."""

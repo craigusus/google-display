@@ -94,6 +94,8 @@ class Player:
         self.kind, self.trans_start = "none", 0
         self.reload_wanted = False
         self.retry_at = 0
+        self.wanted = None              # (path, is_video) picked on the settings page
+        self.chosen = False             # is the slide being loaded one of those?
         self.measure()
 
     # --- drawing helpers -------------------------------------------------
@@ -187,6 +189,14 @@ class Player:
             self.copy(layer, W * (1 - grow) / 2, H * (1 - grow) / 2, W * grow, H * grow)
 
     # --- slideshow logic -------------------------------------------------
+    def show(self, path, video):
+        """Show this item as soon as it's loaded. Safe to call from other threads."""
+        self.wanted = (path, video)
+
+    def showing(self):
+        shown = self.incoming or self.current
+        return shown and shown.slide.path
+
     def load(self, reload, showing):
         """Runs on the loader thread, so slow files never make the picture stutter."""
         if reload:
@@ -247,19 +257,26 @@ class Player:
                 self.current.slide.video.start(now)
             self.dirty = True
 
-        if self.future is None and now >= self.retry_at:
-            on_screen = self.incoming or self.current
-            self.future = self.loader.submit(self.load, self.reload_wanted,
-                                             on_screen and on_screen.slide.path)
-            self.reload_wanted = False
-        elif self.future and self.future.done() and self.reload_wanted:
+        if self.wanted and (self.future is None or self.future.done()):
+            unused = None                        # make way for the item someone picked
+            if self.future:
+                ready = self.discard(self.future)
+                unused = None if self.chosen else ready
+            (path, video), self.wanted = self.wanted, None
+            self.future = self.loader.submit(
+                lambda: (self.playlist.load_chosen(path, video, self.size, unused), None))
+            self.chosen = True
+        elif self.future is None and now >= self.retry_at:
+            self.future = self.loader.submit(self.load, self.reload_wanted, self.showing())
+            self.reload_wanted = self.chosen = False
+        elif self.future and self.future.done() and self.reload_wanted and not self.chosen:
             self.discard(self.future)            # chosen under the old settings
             self.future = None
             self.retry_at = 0
         elif self.future and self.future.done() and not self.incoming \
-                and self.finished(now, config):
+                and (self.chosen or self.finished(now, config)):
             slide, key = self.future.result()
-            self.future = None
+            self.future, self.chosen = None, False
             if key:
                 self.retry_at = now + 2          # nothing to show yet, so look again soon
                 self.reload_wanted = True
@@ -292,12 +309,14 @@ class Player:
 
     @staticmethod
     def discard(future):
+        """Drop a loaded slide that won't be shown. Returns its path."""
         try:
             slide = future.result()[0]
         except Exception:
-            return
+            return None
         if slide:
             slide.close()
+        return slide and slide.path
 
     def update_card(self):
         wanted = None if self.message_key else self.notice()

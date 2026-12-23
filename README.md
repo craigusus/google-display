@@ -8,6 +8,7 @@ shows Google Photos shared albums. It also runs in a window on a PC.
 - [x] Read shared albums and keep a local copy
 - [x] Player with transitions and blurred sides
 - [x] Settings page: albums, transitions, timing, order
+- [x] Thumbnails on the settings page, to pick what to show
 - [x] WiFi setup through the frame's own access point
 - [x] Start automatically when the Pi is switched on
 - [ ] WiFi setup and playback tested on a real Raspberry Pi
@@ -90,5 +91,5 @@ the GitHub repo can change what runs on the frame.
 - Anyone with an album link can view that album. Links are kept in `config.json`,
   which is not committed.
 - The settings page has no password. With `--lan`, anyone on your network can
-  open it.
+  open it and see the thumbnails.
 - Videos play without sound.
