@@ -39,7 +39,7 @@ def known_host(header):
         return False
 
 
-def make_server(store, syncer, player, root, host, port, wifi=None):
+def make_server(store, syncer, player, root, host, port, wifi=None, updater=None):
     def in_setup():
         return wifi is not None and wifi.state in ("setup", "joining")
 
@@ -62,7 +62,8 @@ def make_server(store, syncer, player, root, host, port, wifi=None):
             for album in data["albums"]:
                 album["status"] = syncer.status.get(album["link"], "Waiting to sync")
             data["syncing"], data["ranges"] = syncer.busy, RANGES
-            data["wifi"] = wifi and {"name": wifi.name, "state": wifi.state}
+            data["wifi"] = wifi and {"name": wifi.network, "state": wifi.state}
+            data["update"] = updater and updater.public()
             return data
 
         def do_GET(self):
@@ -79,6 +80,8 @@ def make_server(store, syncer, player, root, host, port, wifi=None):
             if self.path == "/":
                 if in_setup():
                     wifi.touched()
+                elif updater:
+                    updater.look(stale_only=True)
                 return self.reply(200, (WIFI_PAGE if in_setup() else PAGE).read_bytes(),
                                   "text/html")
             if self.path == "/api/wifi" and wifi:
@@ -120,6 +123,12 @@ def make_server(store, syncer, player, root, host, port, wifi=None):
                     return self.reply(200, wifi.public())
                 elif self.path == "/api/wifi/setup" and wifi:
                     wifi.ask_setup()
+                elif self.path == "/api/update/check" and updater:
+                    updater.look()
+                elif self.path == "/api/update/install" and updater:
+                    if in_setup():
+                        raise ValueError("Finish setting up the WiFi first.")
+                    updater.ask_install()
                 elif self.path == "/api/next":
                     player.skip = True
                 else:

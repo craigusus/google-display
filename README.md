@@ -54,6 +54,20 @@ If the router goes off, saved photos keep playing. The setup WiFi opens after
 3 minutes, and every 5 minutes the frame checks whether your network is back.
 Use "Change WiFi" on the settings page to move it to another network.
 
+### Updates
+
+The frame checks GitHub every 6 hours, and when the settings page is opened. If
+there is a newer version on `main`, the page lists the changes with an "Update now"
+button. The frame:
+
+1. loads the new version in a separate folder first, and refuses it if that fails
+2. installs it and restarts the slideshow, without needing a password
+3. goes back to the previous version if the new one keeps stopping in its first minute
+
+Updates that change `install.sh` can't be installed from the page, because they need
+the Pi's password. The page says so and shows the commands. Anyone who can push to
+the GitHub repo can change what runs on the frame.
+
 ## Files
 
 | File | Job |
@@ -63,8 +77,9 @@ Use "Change WiFi" on the settings page to move it to another network.
 | `media.py` | Loads photos and videos, and picks what's next |
 | `web.py`, `settings.html` | Settings page |
 | `wifi.py`, `wifi.html` | WiFi setup hotspot and its page |
+| `updater.py` | Updates from GitHub |
 | `install.sh` | Sets up a Raspberry Pi |
-| `test_wifi.py` | Checks the WiFi logic: `python -m unittest` |
+| `test_wifi.py`, `test_updater.py` | Automatic checks: `python -m unittest` |
 | `store.py` | Saves settings to `config.json` |
 | `album_sync.py` | Copies shared albums into `frame_media/`; also runs on its own |
 

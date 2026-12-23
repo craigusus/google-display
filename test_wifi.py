@@ -75,7 +75,7 @@ class WifiTest(unittest.TestCase):
         self.assertEqual((m.state, net.up, m.error), ("setup", True, "That password didn't work."))
         m.ask_join("Home", "rightpass")
         m.step()
-        self.assertEqual((m.state, m.name, net.up, m.error), ("online", "Home", False, ""))
+        self.assertEqual((m.state, m.network, net.up, m.error), ("online", "Home", False, ""))
         self.assertEqual(self.came_online, 1)
 
     def test_short_dropout_does_not_open_hotspot(self):
@@ -84,7 +84,7 @@ class WifiTest(unittest.TestCase):
         m.step()
         net.in_range.clear()
         self.advance(m, OFFLINE_WAIT - 20)
-        self.assertEqual((m.state, net.up), ("offline", False))
+        self.assertEqual((m.state, net.up, m.network), ("offline", False, None))
         net.in_range.add("Home")
         m.step()
         self.assertEqual(m.state, "online")
@@ -114,7 +114,7 @@ class WifiTest(unittest.TestCase):
             m.touched()
         self.assertEqual(m.state, "setup")
         self.advance(m, 200)
-        self.assertEqual((m.state, m.name), ("online", "Home"))   # gave up, went back
+        self.assertEqual((m.state, m.network), ("online", "Home"))   # gave up, went back
 
     def test_identity_is_kept(self):
         m = self.make(FakeNet())

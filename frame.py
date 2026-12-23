@@ -19,6 +19,7 @@ import album_sync
 from media import Playlist
 from player import Player
 from store import Store
+from updater import Updater
 from web import lan_address, make_server
 from wifi import PORTAL, DemoNetwork, NetworkManager, WifiManager
 
@@ -115,6 +116,16 @@ def main():
     ap.add_argument("--wifi-demo", action="store_true")
     a = ap.parse_args()
 
+    # Only on the Pi, where the service starts the program again after it exits.
+    updater = None
+    if a.wifi and Updater.possible(HERE):
+        try:
+            updater = Updater(HERE, a.data)
+            if updater.guard():
+                return
+        except Exception as e:
+            print(f"update: {e}")
+
     root = a.data / "frame_media"
     store = Store(a.data / "config.json")
     syncer = Syncer(store, root)
@@ -163,16 +174,21 @@ def main():
         if steps:
             return None if wifi.state == "checking" else steps
         if wifi and wifi.state == "online" and time.monotonic() - wifi.joined_at < 20:
-            return [f"Connected to {wifi.name}", f"Settings: {address()}"], None
+            return [f"Connected to {wifi.network}", f"Settings: {address()}"], None
         return None
 
     player = open_player(store, Playlist(store, root), status, notice, a.fullscreen)
     server = make_server(store, syncer, player, root, "0.0.0.0" if a.lan else "127.0.0.1",
-                         a.port, wifi)
+                         a.port, wifi, updater)
     print(f"Settings page: {address()}")
     if wifi:
         wifi.start()
     syncer.start()
+    if updater:
+        def restart():
+            player.running = False
+        updater.restart = restart
+        updater.start()
     player.run()
     server.shutdown()
 

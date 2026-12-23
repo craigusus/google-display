@@ -204,7 +204,7 @@ class WifiManager(threading.Thread):
     def __init__(self, network, data, on_online=lambda: None, clock=time.monotonic, tick=2):
         super().__init__(daemon=True)
         self.net, self.on_online, self.clock, self.tick = network, on_online, clock, tick
-        self.state, self.name, self.error, self.networks = "checking", None, "", []
+        self.state, self.network, self.error, self.networks = "checking", None, "", []
         self.wake, self.request, self.setup_wanted = threading.Event(), None, False
         self.active_at = float("-inf")      # when someone last used the setup page
         self.joined_at = None
@@ -228,7 +228,7 @@ class WifiManager(threading.Thread):
 
     # --- called by the settings pages ---
     def public(self):
-        return {"state": self.state, "name": self.name, "error": self.error,
+        return {"state": self.state, "name": self.network, "error": self.error,
                 "networks": self.networks}
 
     def ask_join(self, ssid, password, hidden=False):
@@ -273,7 +273,7 @@ class WifiManager(threading.Thread):
             self.pause(self.tick)
 
     def went_online(self, name):
-        self.state, self.name, self.error = "online", name, ""
+        self.state, self.network, self.error = "online", name, ""
         self.joined_at = self.clock()
         self.on_online()
 
@@ -286,7 +286,7 @@ class WifiManager(threading.Thread):
             except WifiError as e:
                 print(f"wifi: scan failed: {e}")
         self.net.hotspot_up(self.ssid, self.password)
-        self.name, self.state = None, "setup"
+        self.network, self.state = None, "setup"
         self.retry_at = self.clock() + RETRY_EVERY
 
     def do_join(self):
@@ -322,10 +322,10 @@ class WifiManager(threading.Thread):
         if name:
             if self.state != "online":
                 self.went_online(name)
-            self.name = name
+            self.network = name
             return None
         if self.state == "online":
-            self.state, self.name, self.lost_at = "offline", None, self.clock()
+            self.state, self.network, self.lost_at = "offline", None, self.clock()
         elif self.clock() - self.lost_at >= OFFLINE_WAIT:
             self.open_setup()
         return None

@@ -26,12 +26,17 @@ button.main{background:var(--accent);border-color:var(--accent);color:var(--on);
 form{display:flex;gap:.5rem;margin-top:.6rem}form input{flex:1;min-width:0}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 #note{min-height:1.5rem;margin:.6rem 0 0;color:var(--soft)}#note.bad{color:var(--bad)}
+#newer>div{border-color:var(--accent);margin-top:1rem}#changes{margin:.4rem 0 .9rem;padding-left:1.2rem}
 p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
 </style>
 </head>
 <body><main>
 <header><h1>Google Display</h1><button id="next">Next photo</button></header>
 <p id="note" role="status"></p>
+<section id="newer" hidden><div>
+<b id="newhead"></b><ul id="changes"></ul>
+<button class="main" id="install">Update now</button>
+<p class="hint" id="newhint"></p></div></section>
 <section><h2>Albums</h2>
 <div id="albums" style="background:none;border:0;padding:0"></div>
 <form id="add"><input type="url" id="link" required placeholder="https://photos.app.goo.gl/…" aria-label="Album sharing link"><button class="main">Add album</button></form>
@@ -51,13 +56,15 @@ p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
 </div></section>
 <section id="wifi" hidden><h2>WiFi</h2><div class="row" style="padding:.4rem 1rem"><span id="wifiname"></span><button id="wifichange">Change WiFi</button></div>
 <p class="hint">The frame will open its own WiFi and show you how to join it. If nobody does, it goes back to this network after a few minutes.</p></section>
-<section><h2>Updates</h2><div>
+<section><h2>Photos</h2><div>
 <label class="row">Check for new photos every (hours)<input type="number" data-key="sync_hours"></label>
 </div></section>
+<section id="software" hidden><h2>Software</h2><div class="row" style="padding:.4rem 1rem"><span id="version"></span><button id="lookup">Check for updates</button></div>
+<p class="hint" id="updateerror"></p></section>
 </main>
 <script>
 const $=s=>document.querySelector(s), fields=[...document.querySelectorAll('[data-key]')];
-let timer;
+let timer,running,updating=false,asked=false;
 function note(text,bad){$('#note').textContent=text;$('#note').className=bad?'bad':'';clearTimeout(timer);if(text&&!bad)timer=setTimeout(()=>note(''),2500)}
 function show(s){
   for(const f of fields){const v=s[f.dataset.key],r=s.ranges[f.dataset.key];if(r){f.min=r[0];f.max=r[1]}
@@ -73,17 +80,33 @@ function show(s){
     x.onclick=()=>{if(x.dataset.sure)return post('albums/remove',{link:a.link},'Album removed');x.dataset.sure=1;x.textContent='Tap again to remove';setTimeout(()=>{delete x.dataset.sure;x.textContent='Remove'},4000)};
     const m=document.createElement('small');m.textContent=a.status;d.append(c,b,x,m);return d}))}
   $('#wifi').hidden=!s.wifi;if(s.wifi)$('#wifiname').textContent=s.wifi.name?'Connected: '+s.wifi.name:'Not connected';
+  update(s.update);
   $('#sync').disabled=s.syncing;$('#sync').textContent=s.syncing?'Checking…':'Check for new photos'}
+function update(u){
+  $('#software').hidden=!u;if(!u)return;
+  if(running&&running!==u.commit)return location.reload();   // a new version is running
+  running=u.commit;updating=u.state==='updating'||u.state==='restarting';
+  const found=u.changes.length>0;$('#newer').hidden=!found&&!updating;
+  $('#newhead').textContent=updating?'Updating the frame…':'An update is available';
+  $('#changes').replaceChildren(...u.changes.map(t=>{const l=document.createElement('li');l.textContent=t;return l}));
+  $('#install').hidden=u.manual||updating;
+  $('#newhint').textContent=updating?'This can take a minute or two. The slideshow will restart by itself.':u.manual?'This one has to be installed on the Pi. Run: git pull && sudo bash install.sh':'The slideshow stops for about 20 seconds while it restarts.';
+  $('#version').textContent='Version '+u.version+(u.checked&&!found&&!u.error&&u.state==='idle'?'. Up to date':'');
+  $('#lookup').disabled=u.state!=='idle';$('#lookup').textContent=u.state==='checking'?'Checking…':'Check for updates';
+  $('#updateerror').textContent=u.error;
+  if(asked&&u.state==='idle'){asked=false;note(found?'':u.error?'':'The frame is up to date');if(found)$('#newer').scrollIntoView({block:'center'})}}
 async function call(path,opts){let r;try{r=await fetch('/api/'+path,opts)}catch{throw Error("Can't reach the frame. Is it switched on?")}
   const s=await r.json();if(!r.ok)throw Error(s.error);return s}
 async function post(path,body,done){try{show(await call(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));note(done);return true}catch(e){note(e.message,true)}}
-async function refresh(){try{show(await call('state'));if($('#note').className&&$('#note').textContent.startsWith("Can't"))note('')}catch(e){note(e.message,true)}}
+async function refresh(){try{show(await call('state'));if($('#note').className&&$('#note').textContent.startsWith("Can't"))note('')}catch(e){updating?note('The frame is restarting…'):note(e.message,true)}}
 for(const f of fields)f.onchange=()=>{
   if(f.type==='number'&&(!f.value||!f.checkValidity()))return note(`Choose a number from ${f.min} to ${f.max}.`,true);
   post('settings',{[f.dataset.key]:f.type==='checkbox'?f.checked:f.type==='number'?+f.value:f.value},'Saved')};
 $('#add').onsubmit=async e=>{e.preventDefault();if(await post('albums/add',{link:$('#link').value},'Album added'))$('#link').value=''};
 $('#sync').onclick=()=>post('sync',{},'Checking for new photos');
 $('#wifichange').onclick=e=>{const b=e.target;if(b.dataset.sure)return post('wifi/setup',{},'Look at the frame for the next step');b.dataset.sure=1;b.textContent='Tap again to change';setTimeout(()=>{delete b.dataset.sure;b.textContent='Change WiFi'},4000)};
+$('#lookup').onclick=async()=>{if(await post('update/check',{},'Checking for updates'))setTimeout(()=>{asked=true;refresh()},1500)};
+$('#install').onclick=()=>post('update/install',{},'Updating');
 $('#next').onclick=()=>post('next',{},'Next photo');
 refresh();setInterval(refresh,3000);
 </script></body></html>
