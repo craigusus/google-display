@@ -18,6 +18,7 @@ from pathlib import Path
 import album_sync
 from media import Playlist, library, thumbnail
 from player import Player
+from screen import Screen
 from store import Store
 from updater import Updater
 from web import lan_address, make_server
@@ -190,9 +191,11 @@ def main():
             return [f"Connected to {wifi.network}", f"Settings: {address()}"], None
         return None
 
-    player = open_player(store, Playlist(store, root), status, notice, a.fullscreen)
+    screen = Screen(store)
+    player = open_player(store, Playlist(store, root), status, notice, a.fullscreen,
+                         (1280, 720), screen)
     server = make_server(store, syncer, player, root, "0.0.0.0" if a.lan else "127.0.0.1",
-                         a.port, wifi, updater)
+                         a.port, wifi, updater, screen)
     print(f"Settings page: {address()}")
     if wifi:
         wifi.start()

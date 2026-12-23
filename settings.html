@@ -27,6 +27,12 @@ form{display:flex;gap:.5rem;margin-top:.6rem}form input{flex:1;min-width:0}
 :focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 #note{min-height:1.5rem;margin:.6rem 0 0;color:var(--soft)}#note.bad{color:var(--bad)}
 #newer>div{border-color:var(--accent);margin-top:1rem}#changes{margin:.4rem 0 .9rem;padding-left:1.2rem}
+.day{display:flex;flex-wrap:wrap;gap:.3rem .6rem;align-items:center;min-height:3.2rem;padding:.2rem 0;border-top:1px solid var(--line)}
+.day label{display:flex;gap:.6rem;align-items:center;flex:1;min-height:2.75rem}
+.times{display:flex;gap:.4rem;align-items:center}.day small{color:var(--soft)}
+.times input{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:.4rem .5rem;min-height:2.75rem}
+.times input::-webkit-calendar-picker-indicator{margin-left:0;padding:0}
+@media(max-width:30rem){.times input::-webkit-calendar-picker-indicator{display:none}}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(5rem,1fr));gap:.4rem}
 #grid button{position:relative;padding:0;min-height:0;aspect-ratio:1;overflow:hidden;background:var(--line);border:0}
 #grid img{display:block;width:100%;height:100%;object-fit:cover}
@@ -59,6 +65,12 @@ p.hint{color:var(--soft);font-size:.9rem;margin:.6rem 0 0}
 <label class="row">Order<select data-key="order"><option value="shuffle">Shuffle</option><option value="newest">Newest first</option><option value="oldest">Oldest first</option></select></label>
 <label class="row">Slow zoom on photos<input type="checkbox" data-key="motion"></label>
 </div></section>
+<section id="screen" hidden><h2>Screen</h2><div>
+<div class="row"><span id="screenis"></span><button id="screenturn"></button></div>
+<label class="row">Turn off and on by itself<input type="checkbox" id="planned"></label>
+<div id="days"></div>
+<div class="row" id="copyrow"><span></span><button id="copyday">Use Monday's times every day</button></div></div>
+<p class="hint" id="screenhint"></p></section>
 <section><h2>Videos</h2><div>
 <label class="row">Play videos (no sound)<input type="checkbox" data-key="videos"></label>
 <label class="row">Longest video (seconds)<input type="number" data-key="video_max_seconds"></label>
@@ -89,8 +101,30 @@ function show(s){
     x.onclick=()=>{if(x.dataset.sure)return post('albums/remove',{link:a.link},'Album removed');x.dataset.sure=1;x.textContent='Tap again to remove';setTimeout(()=>{delete x.dataset.sure;x.textContent='Remove'},4000)};
     const m=document.createElement('small');m.textContent=a.status;d.append(c,b,x,m);return d}))}
   $('#wifi').hidden=!s.wifi;if(s.wifi)$('#wifiname').textContent=s.wifi.name?'Connected: '+s.wifi.name:'Not connected';
-  update(s.update);picker(s);
+  update(s.update);picker(s);screenbox(s);
   $('#sync').disabled=s.syncing;$('#sync').textContent=s.syncing?'Checking…':'Check for new photos'}
+const DAYS=['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+let plan=null,drawn='';
+function screenbox(s){
+  const v=s.screen;$('#screen').hidden=!v;if(!v)return;
+  $('#screenis').textContent=v.on?'The screen is on':'The screen is off';$('#screenturn').textContent=v.on?'Turn off':'Turn on';
+  $('#screenturn').onclick=()=>post('screen',{on:!v.on},v.on?'Turning the screen off':'Turning the screen on');
+  const on=s.schedule.enabled;$('#planned').checked=on;$('#days').hidden=$('#copyrow').hidden=!on;
+  $('#screenhint').textContent=!v.trusted?"The frame doesn't know the time yet, so the screen is staying on until it does.":"The frame's clock says "+v.clock+'. '+(v.next?'Next change: '+(v.next_on?'on':'off')+', '+v.next+'. ':'')+(on?'An off time earlier than the on time means after midnight. The same time twice means on all day.':'');
+  const key=JSON.stringify(s.schedule);if(key===drawn||$('#days').contains(document.activeElement)&&document.activeElement.type==='time'&&plan)return;drawn=key;plan=s.schedule;
+  $('#days').replaceChildren(...plan.days.map((d,i)=>{
+    const r=document.createElement('div');r.className='day';
+    const c=document.createElement('input');c.type='checkbox';c.checked=d.use;c.setAttribute('aria-label','Screen on during '+DAYS[i]);
+    const n=document.createElement('label');n.append(c,DAYS[i].slice(0,3));r.append(n);
+    c.onchange=()=>{d.use=c.checked;saveplan()};
+    if(!d.use){const o=document.createElement('small');o.textContent='Off all day';r.append(o);return r}
+    const w=document.createElement('div');w.className='times';r.append(w);
+    ['on','off'].forEach((k,j)=>{if(j)w.append('to');const t=document.createElement('input');t.type='time';t.value=d[k];t.setAttribute('aria-label',DAYS[i]+' '+k+' time');
+      t.onchange=()=>{if(t.value){d[k]=t.value;saveplan()}};w.append(t)});
+    return r}))}
+function saveplan(){drawn='';post('settings',{schedule:plan},'Saved')}
+$('#planned').onchange=e=>{plan.enabled=e.target.checked;saveplan()};
+$('#copyday').onclick=()=>{plan.days=plan.days.map(()=>({...plan.days[0]}));saveplan()};
 let shelf=-1,count=16,on=null;
 async function picker(s){
   if(s.showing!==on){on=s.showing;mark()}

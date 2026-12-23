@@ -5,8 +5,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 
 import sdl2
+from sdl2 import syswm
 
 from media import card, fit_scale, message
+from screen import monitor_power
 
 MOVE = 0.06         # how far the slow zoom travels
 MOVING = ["crossfade", "slide", "wipe", "zoom", "black"]
@@ -67,12 +69,13 @@ class Shown:
 
 class Player:
     def __init__(self, store, playlist, status, notice=lambda: None, fullscreen=False,
-                 size=(1280, 720)):
+                 size=(1280, 720), screen=None):
         # status: what to say when there are no photos. notice: small card over the photos.
         # Both give (lines, text for a QR code or None).
         self.store, self.playlist = store, playlist
         self.status, self.notice = status, notice
         self.card = self.card_key = None
+        self.screen, self.lit, self.look_at = screen, True, 0
         sdl2.SDL_SetHint(sdl2.SDL_HINT_RENDER_SCALE_QUALITY, b"linear")
         sdl2.SDL_SetHint(sdl2.SDL_HINT_VIDEO_ALLOW_SCREENSAVER, b"0")
         check(sdl2.SDL_Init(sdl2.SDL_INIT_VIDEO) == 0)
@@ -350,11 +353,50 @@ class Player:
         else:
             self.incoming, self.trans_start = shown, now
 
+    # --- switching the screen off and on -----------------------------------
+    def power(self, on):
+        """Put the monitor to sleep or wake it. Only possible on the Pi."""
+        info = syswm.SDL_SysWMinfo()
+        sdl2.SDL_VERSION(info.version)
+        if not syswm.SDL_GetWindowWMInfo(self.win, info) \
+                or info.subsystem != syswm.SDL_SYSWM_KMSDRM:
+            return
+        if not monitor_power(info.info.kmsdrm.drm_fd, on):
+            print("screen: the monitor can't be switched, so it will show black instead")
+
+    def follow_schedule(self, now):
+        """Returns False while the screen should be off."""
+        if self.screen is None or now < self.look_at:
+            return self.lit
+        self.look_at = now + 0.5
+        on = self.screen.on()
+        if on == self.lit:
+            return on
+        print(f"screen: {'on' if on else 'off'}")
+        if on:
+            self.power(True)
+            self.dirty = True
+        else:
+            for shown in (self.current, self.incoming):
+                if shown:
+                    shown.close()
+            self.current = self.incoming = self.message_key = None
+            for _ in range(2):          # both of the screen's buffers
+                self.clear()
+                sdl2.SDL_RenderPresent(self.ren)
+            time.sleep(0.1)
+            self.power(False)
+        self.lit = on
+        return on
+
     def run(self):
         try:
             while self.running:
                 t = time.monotonic()
                 self.events()
+                if not self.follow_schedule(t):
+                    time.sleep(0.2)
+                    continue
                 moving = self.step(t)
                 if self.drawn:
                     sdl2.SDL_RenderPresent(self.ren)
@@ -373,6 +415,8 @@ class Player:
             if shown:
                 shown.close()
         self.current = self.incoming = None
+        if not self.lit:
+            self.power(True)
         self.loader.shutdown(wait=True)
         if self.future:
             self.discard(self.future)

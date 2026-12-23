@@ -8,6 +8,7 @@ shows Google Photos shared albums. It also runs in a window on a PC.
 - [x] Read shared albums and keep a local copy
 - [x] Player with transitions and blurred sides
 - [x] Settings page: albums, transitions, timing, order
+- [x] Screen on and off times for each day of the week
 - [x] Thumbnails on the settings page, to pick what to show
 - [x] WiFi setup through the frame's own access point
 - [x] Start automatically when the Pi is switched on
@@ -81,6 +82,7 @@ the GitHub repo can change what runs on the frame.
 | `updater.py` | Updates from GitHub |
 | `install.sh` | Sets up a Raspberry Pi |
 | `test_wifi.py`, `test_updater.py` | Automatic checks: `python -m unittest` |
+| `screen.py` | Screen times, and putting the monitor to sleep |
 | `store.py` | Saves settings to `config.json` |
 | `album_sync.py` | Copies shared albums into `frame_media/`; also runs on its own |
 
@@ -93,3 +95,5 @@ the GitHub repo can change what runs on the frame.
 - The settings page has no password. With `--lan`, anyone on your network can
   open it and see the thumbnails.
 - Videos play without sound.
+- The screen times need the right time zone on the Pi. The settings page shows the
+  time the frame thinks it is.

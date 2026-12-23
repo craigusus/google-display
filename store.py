@@ -6,6 +6,8 @@ import re
 import threading
 from pathlib import Path
 
+from screen import DEFAULT as SCHEDULE, check_schedule
+
 TRANSITIONS = ["crossfade", "slide", "wipe", "zoom", "black", "random", "none"]
 ORDERS = ["shuffle", "newest", "oldest"]
 DEFAULTS = {
@@ -18,6 +20,7 @@ DEFAULTS = {
     "videos": True,
     "video_max_seconds": 60,
     "sync_hours": 6,
+    "schedule": SCHEDULE,        # when the screen is on
 }
 RANGES = {"seconds": (3, 3600), "transition_seconds": (0.3, 5),
           "video_max_seconds": (5, 600), "sync_hours": (1, 168)}
@@ -58,6 +61,8 @@ class Store:
             return value
         if key == "transition" and value in TRANSITIONS:
             return value
+        if key == "schedule":
+            return check_schedule(value)
         if key == "order" and value in ORDERS:
             return value
         raise ValueError(f"bad value for {key}")

@@ -41,7 +41,8 @@ def known_host(header):
         return False
 
 
-def make_server(store, syncer, player, root, host, port, wifi=None, updater=None):
+def make_server(store, syncer, player, root, host, port, wifi=None, updater=None,
+                screen=None):
     def in_setup():
         return wifi is not None and wifi.state in ("setup", "joining")
 
@@ -69,6 +70,7 @@ def make_server(store, syncer, player, root, host, port, wifi=None, updater=None
             data["wifi"] = wifi and {"name": wifi.network, "state": wifi.state}
             showing = player.showing()
             data["showing"], data["library"] = showing and item_id(showing), store.version
+            data["screen"] = screen and screen.public()
             data["update"] = updater and updater.public()
             return data
 
@@ -156,6 +158,8 @@ def make_server(store, syncer, player, root, host, port, wifi=None, updater=None
                     return self.reply(200, wifi.public())
                 elif self.path == "/api/wifi/setup" and wifi:
                     wifi.ask_setup()
+                    if screen:
+                        screen.turn(True)        # the setup code has to be visible
                 elif self.path == "/api/update/check" and updater:
                     updater.look()
                 elif self.path == "/api/update/install" and updater:
@@ -168,8 +172,14 @@ def make_server(store, syncer, player, root, host, port, wifi=None, updater=None
                     if wanted is None or not wanted[1].exists():
                         raise ValueError("That one isn't on the frame any more.")
                     player.show(wanted[1], wanted[2])
+                    if screen:
+                        screen.turn(True)
                 elif self.path == "/api/next":
                     player.skip = True
+                    if screen:
+                        screen.turn(True)
+                elif self.path == "/api/screen" and screen:
+                    screen.turn(body.get("on") is True)
                 else:
                     return self.reply(404, {"error": "not found"})
                 self.reply(200, self.state())
